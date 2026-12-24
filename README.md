@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/XVILLEFCCR7/glint-desktop/releases/latest"><img src="https://img.shields.io/github/v/release/XVILLEFCCR7/glint-desktop?style=flat-square&color=2563eb&label=Release" alt="Latest Release" /></a>
-  <a href="https://github.com/XVILLEFCCR7/glint-desktop/actions"><img src="https://img.shields.io/github/actions/workflow/status/XVILLEFCCR7/glint-desktop/release.yml?style=flat-square&label=Build" alt="Build Status" /></a>
+  <a href="https://github.com/AbhiramNSSK/glint-desktop/releases/latest"><img src="https://img.shields.io/github/v/release/AbhiramNSSK/glint-desktop?style=flat-square&color=2563eb&label=Release" alt="Latest Release" /></a>
+  <a href="https://github.com/AbhiramNSSK/glint-desktop/actions"><img src="https://img.shields.io/github/actions/workflow/status/AbhiramNSSK/glint-desktop/release.yml?style=flat-square&label=Build" alt="Build Status" /></a>
   <img src="https://img.shields.io/badge/Engine-Rust%20%2B%20Tauri%20v2-d97706?style=flat-square" alt="Rust + Tauri v2" />
   <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS-059669?style=flat-square" alt="Platforms" />
   <img src="https://img.shields.io/badge/License-MIT-111625?style=flat-square" alt="MIT License" />
@@ -22,16 +22,16 @@
 ## Install
 
 ### Windows (10 / 11, x64)
-Download the latest installer (`Glint_1.0.0_x64-setup.exe`) or portable zip (`Glint-Desktop-v1.0.0-win-x64.zip`) from [**Releases**](https://github.com/XVILLEFCCR7/glint-desktop/releases/latest).
+Download the latest installer (`Glint_1.0.0_x64-setup.exe`) or portable zip (`Glint-Desktop-v1.0.0-win-x64.zip`) from [**Releases**](https://github.com/AbhiramNSSK/glint-desktop/releases/latest).
 
 **PowerShell one-line install:**
 ```powershell
-$d="$env:LOCALAPPDATA\Programs\Glint"; New-Item -ItemType Directory -Force $d | Out-Null; Invoke-WebRequest "https://github.com/XVILLEFCCR7/glint-desktop/releases/latest/download/Glint-Desktop-v1.0.0-win-x64.zip" -OutFile "$env:TEMP\glint.zip"; Expand-Archive "$env:TEMP\glint.zip" $d -Force; Start-Process "$d\glint.exe"
+$d="$env:LOCALAPPDATA\Programs\Glint"; New-Item -ItemType Directory -Force $d | Out-Null; Invoke-WebRequest "https://github.com/AbhiramNSSK/glint-desktop/releases/latest/download/Glint-Desktop-v1.0.0-win-x64.zip" -OutFile "$env:TEMP\glint.zip"; Expand-Archive "$env:TEMP\glint.zip" $d -Force; Start-Process "$d\glint.exe"
 ```
 
 **Command Prompt (CMD):**
 ```cmd
-curl -L -o "%TEMP%\glint.zip" "https://github.com/XVILLEFCCR7/glint-desktop/releases/latest/download/Glint-Desktop-v1.0.0-win-x64.zip" && mkdir "%LOCALAPPDATA%\Programs\Glint" 2>nul & tar -xf "%TEMP%\glint.zip" -C "%LOCALAPPDATA%\Programs\Glint" && start "" "%LOCALAPPDATA%\Programs\Glint\glint.exe"
+curl -L -o "%TEMP%\glint.zip" "https://github.com/AbhiramNSSK/glint-desktop/releases/latest/download/Glint-Desktop-v1.0.0-win-x64.zip" && mkdir "%LOCALAPPDATA%\Programs\Glint" 2>nul & tar -xf "%TEMP%\glint.zip" -C "%LOCALAPPDATA%\Programs\Glint" && start "" "%LOCALAPPDATA%\Programs\Glint\glint.exe"
 ```
 
 > **Windows SmartScreen note:** Because Glint is an independent open-source build without an EV certificate, Windows may show *"Windows protected your PC"*. Click **More info → Run anyway**.
@@ -39,7 +39,7 @@ curl -L -o "%TEMP%\glint.zip" "https://github.com/XVILLEFCCR7/glint-desktop/rele
 ---
 
 ### macOS (Apple Silicon + Intel Universal `.dmg`)
-Download `Glint_1.0.0_universal.dmg` from [**Releases**](https://github.com/XVILLEFCCR7/glint-desktop/releases/latest), drag **Glint** into **Applications**, then run the Terminal command below once to clear the macOS Gatekeeper quarantine flag (required for unsigned open-source apps downloaded outside the App Store):
+Download `Glint_1.0.0_universal.dmg` from [**Releases**](https://github.com/AbhiramNSSK/glint-desktop/releases/latest), drag **Glint** into **Applications**, then run the Terminal command below once to clear the macOS Gatekeeper quarantine flag (required for unsigned open-source apps downloaded outside the App Store):
 
 ```bash
 # After dragging Glint.app into /Applications:
@@ -48,7 +48,7 @@ xattr -cr /Applications/Glint.app && open /Applications/Glint.app
 
 **Full Terminal install (download, mount, install, clear Gatekeeper & launch):**
 ```bash
-curl -fL -o /tmp/Glint.dmg "https://github.com/XVILLEFCCR7/glint-desktop/releases/latest/download/Glint_1.0.0_universal.dmg" && hdiutil attach /tmp/Glint.dmg -nobrowse -quiet -mountpoint /tmp/glint-mnt && cp -R /tmp/glint-mnt/Glint.app /Applications/ && hdiutil detach /tmp/glint-mnt -quiet && rm -f /tmp/Glint.dmg && xattr -cr /Applications/Glint.app && open /Applications/Glint.app
+curl -fL -o /tmp/Glint.dmg "https://github.com/AbhiramNSSK/glint-desktop/releases/latest/download/Glint_1.0.0_universal.dmg" && hdiutil attach /tmp/Glint.dmg -nobrowse -quiet -mountpoint /tmp/glint-mnt && cp -R /tmp/glint-mnt/Glint.app /Applications/ && hdiutil detach /tmp/glint-mnt -quiet && rm -f /tmp/Glint.dmg && xattr -cr /Applications/Glint.app && open /Applications/Glint.app
 ```
 
 ---

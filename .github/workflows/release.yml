@@ -57,7 +57,7 @@ jobs:
 
             ### Windows PowerShell One-Line Install
             ```powershell
-            $d="$env:LOCALAPPDATA\Programs\Glint"; New-Item -ItemType Directory -Force $d | Out-Null; Invoke-WebRequest "https://github.com/XVILLEFCCR7/glint-desktop/releases/latest/download/Glint-Desktop-v1.0.0-win-x64.zip" -OutFile "$env:TEMP\glint.zip"; Expand-Archive "$env:TEMP\glint.zip" $d -Force; Start-Process "$d\glint.exe"
+            $d="$env:LOCALAPPDATA\Programs\Glint"; New-Item -ItemType Directory -Force $d | Out-Null; Invoke-WebRequest "https://github.com/AbhiramNSSK/glint-desktop/releases/latest/download/Glint-Desktop-v1.0.0-win-x64.zip" -OutFile "$env:TEMP\glint.zip"; Expand-Archive "$env:TEMP\glint.zip" $d -Force; Start-Process "$d\glint.exe"
             ```
           releaseDraft: false
           prerelease: false
