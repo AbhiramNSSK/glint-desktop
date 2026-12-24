@@ -1,0 +1,7 @@
+﻿node_modules/
+dist/
+dist-app/
+src-tauri/target/
+firebase-debug.log
+.env
+*.local

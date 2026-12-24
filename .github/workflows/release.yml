@@ -1,0 +1,64 @@
+name: Build & Release Glint Desktop
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            args: ''
+          - platform: macos-latest
+            args: '--target universal-apple-darwin'
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Install frontend dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Generate platform icons (ICO / ICNS / PNG)
+        run: npx tauri icon public/glint-logo.png
+
+      - name: Build & upload installers to GitHub Release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: 'Glint Desktop v__VERSION__'
+          releaseBody: |
+            Open-source **Glint PDF Studio** for Windows (`.exe` / `.msi`) and macOS Universal (`.dmg`) — powered natively by Rust & Tauri v2.
+
+            ### macOS Terminal Install (clears Gatekeeper for unsigned app)
+            ```bash
+            xattr -cr /Applications/Glint.app && open /Applications/Glint.app
+            ```
+
+            ### Windows PowerShell One-Line Install
+            ```powershell
+            $d="$env:LOCALAPPDATA\Programs\Glint"; New-Item -ItemType Directory -Force $d | Out-Null; Invoke-WebRequest "https://github.com/XVILLEFCCR7/glint-desktop/releases/latest/download/Glint-Desktop-v1.0.0-win-x64.zip" -OutFile "$env:TEMP\glint.zip"; Expand-Archive "$env:TEMP\glint.zip" $d -Force; Start-Process "$d\glint.exe"
+            ```
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}
