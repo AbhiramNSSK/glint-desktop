@@ -40,6 +40,7 @@ export const OrganizeView: React.FC<OrganizeViewProps> = ({ activeDoc, onOpenPat
   const [cropRight, setCropRight] = useState(24);
   const [cropBottom, setCropBottom] = useState(24);
   const [cropLeft, setCropLeft] = useState(24);
+  const [cropPageScope, setCropPageScope] = useState<'all' | 'range'>('all');
 
   // Bookmarks
   const [bookmarks, setBookmarks] = useState<{ title: string; page: number }[]>([
@@ -134,11 +135,38 @@ export const OrganizeView: React.FC<OrganizeViewProps> = ({ activeDoc, onOpenPat
 
   const handleCrop = async () => {
     if (!activeDoc) { notify('Open a PDF first', undefined, 'warning'); return; }
+    const targetPages = cropPageScope === 'range' ? parsePages(pageListStr) : null;
+    if (cropPageScope === 'range' && (!targetPages || !targetPages.length)) {
+      notify('Enter page numbers', 'Provide valid pages like 1,3,5-8 or switch to All Pages.', 'warning');
+      return;
+    }
     const out = await pickSaveFile(`cropped_${activeDoc.name}`);
     if (!out) return;
-    await api.cropPages(activeDoc.path, out, cropTop, cropRight, cropBottom, cropLeft);
-    notify('Margins cropped', `Applied CropBox trim to all pages.`, 'success');
-    onOpenPath(out);
+    try {
+      await api.cropPages(activeDoc.path, out, cropTop, cropRight, cropBottom, cropLeft, targetPages);
+      notify(
+        'Margins cropped',
+        `Applied rotation-aware CropBox trim to ${targetPages ? `pages [${targetPages.join(', ')}]` : 'all pages'}.`,
+        'success',
+      );
+      onOpenPath(out);
+    } catch (e: any) {
+      notify('Crop failed', String(e), 'error');
+    }
+  };
+
+  const handleResetCrop = async () => {
+    if (!activeDoc) { notify('Open a PDF first', undefined, 'warning'); return; }
+    const targetPages = cropPageScope === 'range' ? parsePages(pageListStr) : null;
+    const out = await pickSaveFile(`uncropped_${activeDoc.name}`);
+    if (!out) return;
+    try {
+      await api.resetCrop(activeDoc.path, out, targetPages);
+      notify('Crop reset', 'Restored full MediaBox dimensions.', 'success');
+      onOpenPath(out);
+    } catch (e: any) {
+      notify('Reset crop failed', String(e), 'error');
+    }
   };
 
   const handleSaveBookmarks = async () => {
@@ -262,15 +290,79 @@ export const OrganizeView: React.FC<OrganizeViewProps> = ({ activeDoc, onOpenPat
         )}
 
         {tab === 'crop' && (
-          <div className="surface-card p-6 max-w-xl space-y-4">
-            <h2 className="text-[15px] font-bold m-0">Crop Page Margins (CropBox in points)</h2>
-            <div className="grid grid-cols-2 gap-3">
-              <div><label className="glint-label">Top (pt)</label><input className="glint-input" type="number" value={cropTop} onChange={(e) => setCropTop(Number(e.target.value))} /></div>
-              <div><label className="glint-label">Bottom (pt)</label><input className="glint-input" type="number" value={cropBottom} onChange={(e) => setCropBottom(Number(e.target.value))} /></div>
-              <div><label className="glint-label">Left (pt)</label><input className="glint-input" type="number" value={cropLeft} onChange={(e) => setCropLeft(Number(e.target.value))} /></div>
-              <div><label className="glint-label">Right (pt)</label><input className="glint-input" type="number" value={cropRight} onChange={(e) => setCropRight(Number(e.target.value))} /></div>
+          <div className="surface-card p-6 max-w-2xl space-y-5">
+            <div className="flex items-start justify-between gap-4 flex-wrap">
+              <div>
+                <h2 className="text-[15px] font-bold m-0">Crop Page Margins (CropBox in points)</h2>
+                <p className="text-[12px] mt-1 mb-0" style={{ color: 'var(--text-muted)' }}>
+                  Rotation-aware & additive from the current visible CropBox. For drag-to-crop visual editing, use the <strong>Crop</strong> tool inside Studio Viewer.
+                </p>
+              </div>
+              <div className="flex items-center rounded-full p-0.5 border" style={{ borderColor: 'var(--border)', background: 'var(--surface-muted)' }}>
+                {(['all', 'range'] as const).map((sc) => (
+                  <button
+                    key={sc}
+                    onClick={() => setCropPageScope(sc)}
+                    className="px-3 py-1 rounded-full text-[11px] font-bold border-0 cursor-pointer transition"
+                    style={{
+                      background: cropPageScope === sc ? 'var(--accent-primary)' : 'transparent',
+                      color: cropPageScope === sc ? '#fff' : 'var(--text-muted)',
+                    }}
+                  >
+                    {sc === 'all' ? 'All Pages' : 'Page Range'}
+                  </button>
+                ))}
+              </div>
             </div>
-            <button onClick={handleCrop} className="btn-pill btn-pill-primary"><Crop size={14} /> Apply Crop to All Pages</button>
+
+            {cropPageScope === 'range' && (
+              <div>
+                <label className="glint-label">Target Pages (e.g. 1,3,5-8)</label>
+                <input className="glint-input" value={pageListStr} onChange={(e) => setPageListStr(e.target.value)} />
+              </div>
+            )}
+
+            <div className="grid sm:grid-cols-[1fr_180px] gap-5 items-center">
+              <div className="grid grid-cols-2 gap-3">
+                <div><label className="glint-label">Top (pt)</label><input className="glint-input" type="number" min={0} value={cropTop} onChange={(e) => setCropTop(Math.max(0, Number(e.target.value)))} /></div>
+                <div><label className="glint-label">Bottom (pt)</label><input className="glint-input" type="number" min={0} value={cropBottom} onChange={(e) => setCropBottom(Math.max(0, Number(e.target.value)))} /></div>
+                <div><label className="glint-label">Left (pt)</label><input className="glint-input" type="number" min={0} value={cropLeft} onChange={(e) => setCropLeft(Math.max(0, Number(e.target.value)))} /></div>
+                <div><label className="glint-label">Right (pt)</label><input className="glint-input" type="number" min={0} value={cropRight} onChange={(e) => setCropRight(Math.max(0, Number(e.target.value)))} /></div>
+              </div>
+
+              {/* Scaled visual preview of crop box */}
+              <div className="mx-auto flex flex-col items-center gap-1.5">
+                <div
+                  className="relative w-32 h-44 rounded-md border overflow-hidden shadow-inner"
+                  style={{ background: '#fff', borderColor: 'var(--border-strong)' }}
+                >
+                  <div
+                    className="absolute inset-0"
+                    style={{
+                      background: 'rgba(15,23,42,0.18)',
+                      paddingTop: `${Math.min(42, (cropTop / 792) * 100)}%`,
+                      paddingBottom: `${Math.min(42, (cropBottom / 792) * 100)}%`,
+                      paddingLeft: `${Math.min(42, (cropLeft / 612) * 100)}%`,
+                      paddingRight: `${Math.min(42, (cropRight / 612) * 100)}%`,
+                    }}
+                  >
+                    <div className="w-full h-full bg-white border-2 border-blue-600 rounded-[2px] flex items-center justify-center text-[9px] font-bold text-blue-600">
+                      Kept
+                    </div>
+                  </div>
+                </div>
+                <span className="text-[10.5px]" style={{ color: 'var(--text-subtle)' }}>Approximate trim preview</span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <button onClick={handleCrop} className="btn-pill btn-pill-primary">
+                <Crop size={14} /> Apply Crop {cropPageScope === 'all' ? 'to All Pages' : 'to Range'}
+              </button>
+              <button onClick={handleResetCrop} className="btn-pill">
+                Reset to Full MediaBox
+              </button>
+            </div>
           </div>
         )}
 

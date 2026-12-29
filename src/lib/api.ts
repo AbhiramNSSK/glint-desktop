@@ -167,8 +167,37 @@ export const api = {
     invoke<number>('cmd_delete_pages', { pdfPath, outPath, pages }),
   rotatePages: (pdfPath: string, outPath: string, pages: number[], degrees: number) =>
     invoke<void>('cmd_rotate_pages', { pdfPath, outPath, pages, degrees }),
-  cropPages: (pdfPath: string, outPath: string, top: number, right: number, bottom: number, left: number) =>
-    invoke<void>('cmd_crop_pages', { pdfPath, outPath, top, right, bottom, left }),
+  cropPages: (
+    pdfPath: string,
+    outPath: string,
+    top: number,
+    right: number,
+    bottom: number,
+    left: number,
+    pages?: number[] | null,
+  ) => invoke<void>('cmd_crop_pages', { pdfPath, outPath, top, right, bottom, left, pages: pages ?? null }),
+  cropPagesNorm: (
+    pdfPath: string,
+    outPath: string,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    viewRotDelta = 0,
+    pages?: number[] | null,
+  ) =>
+    invoke<void>('cmd_crop_pages_norm', {
+      pdfPath,
+      outPath,
+      x,
+      y,
+      w,
+      h,
+      viewRotDelta,
+      pages: pages ?? null,
+    }),
+  resetCrop: (pdfPath: string, outPath: string, pages?: number[] | null) =>
+    invoke<void>('cmd_reset_crop', { pdfPath, outPath, pages: pages ?? null }),
   applyWatermark: (args: {
     pdfPath: string;
     outPath: string;

@@ -15,8 +15,8 @@
         "title": "Glint — Open-Source PDF Studio",
         "width": 1380,
         "height": 880,
-        "minWidth": 1024,
-        "minHeight": 680,
+        "minWidth": 420,
+        "minHeight": 400,
         "resizable": true,
         "fullscreen": false,
         "center": true

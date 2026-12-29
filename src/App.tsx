@@ -34,6 +34,16 @@ export default function App() {
   const [storeLoaded, setStoreLoaded] = useState(false);
   const [route, setRoute] = useState<NavRoute>('home');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('glint.sidebarWidth'));
+      if (Number.isFinite(saved) && saved >= 176 && saved <= 360) return saved;
+    } catch {}
+    return 232;
+  });
+  const [sidebarDrawerOpen, setSidebarDrawerOpen] = useState(false);
+  const [pdfFocusLock, setPdfFocusLock] = useState(false);
+  const [winWidth, setWinWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1380));
   const [docs, setDocs] = useState<OpenDocument[]>([]);
   const [activeDocId, setActiveDocId] = useState<string | null>(null);
   const [pdfProxy, setPdfProxy] = useState<PDFDocumentProxy | null>(null);
@@ -195,6 +205,30 @@ export default function App() {
     });
   };
 
+  // Persist outer sidebar width & track viewport width for multitasking PDF-primary lock
+  useEffect(() => {
+    try {
+      localStorage.setItem('glint.sidebarWidth', String(Math.round(sidebarWidth)));
+    } catch {}
+  }, [sidebarWidth]);
+
+  useEffect(() => {
+    const onResize = () => setWinWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Global guard: stop WebView2 from zooming the entire app chrome on accidental trackpad pinch outside PDF viewport
+  useEffect(() => {
+    const onGlobalWheel = (e: WheelEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !(e.target instanceof Element && e.target.closest('.glint-pdf-viewport'))) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('wheel', onGlobalWheel, { passive: false });
+    return () => window.removeEventListener('wheel', onGlobalWheel);
+  }, []);
+
   // Global keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -204,6 +238,9 @@ export default function App() {
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
         e.preventDefault();
         handleOpenDialog();
+      } else if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
+        e.preventDefault();
+        setPdfFocusLock((v) => !v);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -274,17 +311,58 @@ export default function App() {
   const updateSettings = (patch: Partial<AppSettings>) =>
     setStore((prev) => ({ ...prev, settings: { ...prev.settings, ...patch } }));
 
+  const isNarrowWindow = winWidth < 960;
+  const isCompactWindow = winWidth < 1140;
+  const hideMainSidebar = (route === 'workspace' && (pdfFocusLock || isNarrowWindow)) || winWidth < 740;
+  const effectiveSidebarCollapsed = !isNarrowWindow && isCompactWindow ? true : sidebarCollapsed;
+
+  // Close floating nav drawer when returning to wide mode
+  useEffect(() => {
+    if (!hideMainSidebar) setSidebarDrawerOpen(false);
+  }, [hideMainSidebar]);
+
   return (
-    <div className="h-screen w-screen flex overflow-hidden glint-ambient-bg">
-      <Sidebar
-        route={route}
-        setRoute={setRoute}
-        collapsed={sidebarCollapsed}
-        setCollapsed={setSidebarCollapsed}
-        google={store.google}
-        onOpenGoogle={() => setGoogleOpen(true)}
-        hasActiveDoc={!!activeDoc}
-      />
+    <div className="h-screen w-screen flex overflow-hidden glint-ambient-bg relative">
+      {!hideMainSidebar && (
+        <Sidebar
+          route={route}
+          setRoute={setRoute}
+          collapsed={effectiveSidebarCollapsed}
+          setCollapsed={setSidebarCollapsed}
+          width={sidebarWidth}
+          setWidth={setSidebarWidth}
+          google={store.google}
+          onOpenGoogle={() => setGoogleOpen(true)}
+          hasActiveDoc={!!activeDoc}
+        />
+      )}
+
+      {hideMainSidebar && sidebarDrawerOpen && (
+        <div className="fixed inset-0 z-50 flex">
+          <div className="fixed inset-0 bg-black/35 backdrop-blur-[1px]" onClick={() => setSidebarDrawerOpen(false)} />
+          <div className="relative z-10 h-full shadow-2xl">
+            <Sidebar
+              route={route}
+              setRoute={(r) => {
+                setRoute(r);
+                setSidebarDrawerOpen(false);
+              }}
+              collapsed={false}
+              setCollapsed={setSidebarCollapsed}
+              width={248}
+              setWidth={setSidebarWidth}
+              overlayMode
+              onCloseOverlay={() => setSidebarDrawerOpen(false)}
+              google={store.google}
+              onOpenGoogle={() => {
+                setSidebarDrawerOpen(false);
+                setGoogleOpen(true);
+              }}
+              hasActiveDoc={!!activeDoc}
+            />
+          </div>
+        </div>
+      )}
 
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
         <TopBar
@@ -302,6 +380,8 @@ export default function App() {
           onOpenCommand={() => setCmdOpen(true)}
           google={store.google}
           onOpenGoogle={() => setGoogleOpen(true)}
+          showMenuButton={hideMainSidebar}
+          onToggleSidebarDrawer={() => setSidebarDrawerOpen((v) => !v)}
           busy={busy}
         />
 
@@ -353,7 +433,11 @@ export default function App() {
                 }));
               }}
               onOpenFile={handleOpenDialog}
+              onOpenPath={openPdfPath}
               onApplyTrueRedactions={handleApplyTrueRedactions}
+              pdfFocusLock={pdfFocusLock}
+              onToggleFocusLock={() => setPdfFocusLock((v) => !v)}
+              narrowMode={isNarrowWindow}
               notify={notify}
             />
           )}

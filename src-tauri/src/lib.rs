@@ -79,8 +79,39 @@ fn cmd_rotate_pages(pdf_path: String, out_path: String, pages: Vec<u32>, degrees
 }
 
 #[tauri::command]
-fn cmd_crop_pages(pdf_path: String, out_path: String, top: f64, right: f64, bottom: f64, left: f64) -> Result<(), String> {
-    pdf_ops::crop_pages(&pdf_path, &out_path, top, right, bottom, left)
+fn cmd_crop_pages(
+    pdf_path: String,
+    out_path: String,
+    top: f64,
+    right: f64,
+    bottom: f64,
+    left: f64,
+    pages: Option<Vec<u32>>,
+) -> Result<(), String> {
+    pdf_ops::crop_pages(&pdf_path, &out_path, top, right, bottom, left, pages)
+}
+
+#[tauri::command]
+fn cmd_crop_pages_norm(
+    pdf_path: String,
+    out_path: String,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    view_rot_delta: i64,
+    pages: Option<Vec<u32>>,
+) -> Result<(), String> {
+    pdf_ops::crop_pages_norm(&pdf_path, &out_path, x, y, w, h, view_rot_delta, pages)
+}
+
+#[tauri::command]
+fn cmd_reset_crop(
+    pdf_path: String,
+    out_path: String,
+    pages: Option<Vec<u32>>,
+) -> Result<(), String> {
+    pdf_ops::reset_crop(&pdf_path, &out_path, pages)
 }
 
 #[tauri::command]
@@ -394,6 +425,8 @@ pub fn run() {
             cmd_delete_pages,
             cmd_rotate_pages,
             cmd_crop_pages,
+            cmd_crop_pages_norm,
+            cmd_reset_crop,
             cmd_apply_watermark,
             cmd_apply_header_footer,
             cmd_apply_bates,

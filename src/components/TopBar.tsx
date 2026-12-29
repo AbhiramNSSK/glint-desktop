@@ -9,6 +9,7 @@ import {
   FileText,
   Cloud,
   RefreshCw,
+  Menu,
 } from 'lucide-react';
 import type { GoogleAccount, OpenDocument } from '../types';
 
@@ -24,6 +25,8 @@ interface TopBarProps {
   onOpenCommand: () => void;
   google: GoogleAccount;
   onOpenGoogle: () => void;
+  showMenuButton?: boolean;
+  onToggleSidebarDrawer?: () => void;
   busy?: boolean;
 }
 
@@ -39,17 +42,29 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenCommand,
   google,
   onOpenGoogle,
+  showMenuButton,
+  onToggleSidebarDrawer,
   busy,
 }) => {
   return (
     <header
-      className="h-14 shrink-0 flex items-center gap-2 px-4 border-b select-none"
+      className="h-12 sm:h-14 shrink-0 flex items-center gap-1.5 sm:gap-2 px-2 sm:px-4 border-b select-none"
       style={{
         background: 'var(--topbar-bg)',
         backdropFilter: 'blur(20px) saturate(150%)',
         borderColor: 'var(--border)',
       }}
     >
+      {showMenuButton && (
+        <button
+          onClick={onToggleSidebarDrawer}
+          title="Open navigation menu"
+          className="w-8 h-8 rounded-lg border flex items-center justify-center cursor-pointer transition shrink-0"
+          style={{ background: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--text)' }}
+        >
+          <Menu size={15} />
+        </button>
+      )}
       {/* Document Tabs */}
       <div className="flex-1 flex items-center gap-1.5 overflow-x-auto min-w-0 py-1">
         {docs.length === 0 ? (
@@ -101,29 +116,29 @@ export const TopBar: React.FC<TopBarProps> = ({
         )}
         <button
           onClick={onOpenCommand}
-          className="btn-pill px-3 text-[12px]"
+          className="btn-pill px-2.5 sm:px-3 text-[12px] min-h-[32px] py-1"
           title="Command Palette & AI Edit (Ctrl+K)"
         >
           <Search size={13} />
-          <span className="hidden md:inline">AI Command</span>
-          <kbd className="text-[10px] px-1.5 py-0.5 rounded border ml-1 opacity-70" style={{ borderColor: 'var(--border-strong)' }}>
+          <span className="hidden lg:inline">AI Command</span>
+          <kbd className="hidden xl:inline text-[10px] px-1.5 py-0.5 rounded border ml-1 opacity-70" style={{ borderColor: 'var(--border-strong)' }}>
             Ctrl+K
           </kbd>
         </button>
 
-        <button onClick={onNewBlank} className="btn-pill px-3 text-[12px]" title="Create blank PDF">
+        <button onClick={onNewBlank} className="hidden sm:inline-flex btn-pill px-2.5 sm:px-3 text-[12px] min-h-[32px] py-1" title="Create blank PDF">
           <Plus size={13} />
-          <span className="hidden sm:inline">New</span>
+          <span className="hidden md:inline">New</span>
         </button>
 
-        <button onClick={onOpenFile} className="btn-pill btn-pill-primary px-3.5 text-[12px]">
+        <button onClick={onOpenFile} className="btn-pill btn-pill-primary px-2.5 sm:px-3.5 text-[12px] min-h-[32px] py-1">
           <FolderOpen size={13} />
-          Open PDF
+          <span className="hidden sm:inline">Open PDF</span>
         </button>
 
         <button
           onClick={onToggleTheme}
-          className="w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer transition"
+          className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border flex items-center justify-center cursor-pointer transition"
           style={{ background: 'var(--surface)', borderColor: 'var(--border-strong)', color: 'var(--text)' }}
           title={`Switch to ${theme === 'light' ? 'Obsidian Dark' : 'Frosted Light'}`}
         >
@@ -132,7 +147,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <button
           onClick={onOpenGoogle}
-          className="w-9 h-9 rounded-full border flex items-center justify-center cursor-pointer transition overflow-hidden"
+          className="hidden sm:flex w-8 h-8 sm:w-9 sm:h-9 rounded-full border items-center justify-center cursor-pointer transition overflow-hidden"
           style={{
             background: google.connected ? 'rgba(5,150,105,0.12)' : 'var(--surface)',
             borderColor: google.connected ? 'rgba(5,150,105,0.35)' : 'var(--border-strong)',

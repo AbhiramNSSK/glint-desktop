@@ -21,6 +21,10 @@ interface SidebarProps {
   setRoute: (r: NavRoute) => void;
   collapsed: boolean;
   setCollapsed: (v: boolean) => void;
+  width: number;
+  setWidth: (w: number) => void;
+  overlayMode?: boolean;
+  onCloseOverlay?: () => void;
   google: GoogleAccount;
   onOpenGoogle: () => void;
   hasActiveDoc: boolean;
@@ -42,15 +46,53 @@ export const Sidebar: React.FC<SidebarProps> = ({
   setRoute,
   collapsed,
   setCollapsed,
+  width,
+  setWidth,
+  overlayMode = false,
+  onCloseOverlay,
   google,
   onOpenGoogle,
 }) => {
+  const [dragging, setDragging] = React.useState(false);
+
+  const handleResizeDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (overlayMode) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = collapsed ? 64 : width;
+    setDragging(true);
+    document.body.classList.add('glint-is-resizing');
+
+    const onMove = (ev: PointerEvent) => {
+      const next = startW + (ev.clientX - startX);
+      if (next < 118) {
+        setCollapsed(true);
+      } else {
+        setCollapsed(false);
+        setWidth(Math.max(176, Math.min(360, next)));
+      }
+    };
+
+    const onUp = () => {
+      setDragging(false);
+      document.body.classList.remove('glint-is-resizing');
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
+
   return (
+    <div className="flex h-full shrink-0">
     <aside
-      className="flex flex-col h-full shrink-0 select-none transition-all duration-200 border-r"
+      className={`flex flex-col h-full shrink-0 select-none border-r ${dragging ? '' : 'transition-[width] duration-150'}`}
       style={{
-        width: collapsed ? 74 : 246,
-        background: 'var(--sidebar-bg)',
+        width: overlayMode ? 248 : collapsed ? 64 : width,
+        background: overlayMode ? 'var(--surface-solid)' : 'var(--sidebar-bg)',
         backdropFilter: 'blur(20px) saturate(150%)',
         borderColor: 'var(--border)',
       }}
@@ -81,10 +123,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           )}
         </button>
-        {!collapsed && (
+        {(!collapsed || overlayMode) && (
           <button
-            onClick={() => setCollapsed(true)}
-            title="Collapse sidebar"
+            onClick={() => (overlayMode ? onCloseOverlay?.() : setCollapsed(true))}
+            title={overlayMode ? 'Close navigation' : 'Collapse sidebar'}
             className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition bg-transparent border-0 cursor-pointer"
             style={{ color: 'var(--text-subtle)' }}
           >
@@ -93,7 +135,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
 
-      {collapsed && (
+      {collapsed && !overlayMode && (
         <button
           onClick={() => setCollapsed(false)}
           title="Expand sidebar"
@@ -187,7 +229,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
 
         <button
-          onClick={() => setRoute('settings')}
+          onClick={() => {
+            setRoute('settings');
+            if (overlayMode) onCloseOverlay?.();
+          }}
           className="w-full flex items-center gap-2.5 rounded-xl px-2.5 py-2 border text-left transition cursor-pointer"
           style={{
             background: route === 'settings' ? 'var(--pill-active-bg)' : 'transparent',
@@ -200,5 +245,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
       </div>
     </aside>
+    {!overlayMode && (
+      <div
+        className="glint-resizer"
+        data-dragging={dragging ? 'true' : undefined}
+        title="Drag to resize navigation · Double-click to reset"
+        onPointerDown={handleResizeDown}
+        onDoubleClick={() => {
+          setCollapsed(false);
+          setWidth(232);
+        }}
+      />
+    )}
+    </div>
   );
 };

@@ -82,6 +82,7 @@ body,
   font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
+  overscroll-behavior: none;
 }
 
 ::selection {
@@ -301,4 +302,46 @@ body,
 }
 .pdf-filter-sharp {
   filter: grayscale(1) contrast(1.65) brightness(1.08);
+}
+
+/* Draggable side ribbon splitter */
+.glint-resizer {
+  position: relative;
+  width: 6px;
+  margin-left: -3px;
+  margin-right: -3px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  z-index: 25;
+  touch-action: none;
+  background: transparent;
+}
+.glint-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: transparent;
+  transition: background-color 0.14s ease, box-shadow 0.14s ease;
+}
+.glint-resizer:hover::after,
+.glint-resizer[data-dragging="true"]::after {
+  background: var(--accent-primary);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16);
+}
+
+/* PDF viewport gesture ergonomics */
+.glint-pdf-viewport {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+}
+
+.glint-is-resizing,
+.glint-is-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
 }

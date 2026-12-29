@@ -125,26 +125,94 @@ fn get_info_string(doc: &Document, key: &[u8]) -> String {
         .unwrap_or_default()
 }
 
-fn get_page_dims(doc: &Document, page_id: ObjectId) -> (f64, f64, i64) {
-    let mut w = 612.0;
-    let mut h = 792.0;
-    let mut rot = 0i64;
-    if let Ok(dict) = doc.get_dictionary(page_id) {
-        if let Ok(mb) = dict.get(b"MediaBox").and_then(|o| o.as_array()) {
-            if mb.len() == 4 {
-                let x0 = num_val(&mb[0]);
-                let y0 = num_val(&mb[1]);
-                let x1 = num_val(&mb[2]);
-                let y1 = num_val(&mb[3]);
-                w = (x1 - x0).abs();
-                h = (y1 - y0).abs();
+fn parse_rect(obj: &Object) -> Option<(f64, f64, f64, f64)> {
+    let arr = obj.as_array().ok()?;
+    if arr.len() != 4 {
+        return None;
+    }
+    let ax = num_val(&arr[0]);
+    let ay = num_val(&arr[1]);
+    let bx = num_val(&arr[2]);
+    let by = num_val(&arr[3]);
+    let x0 = ax.min(bx);
+    let y0 = ay.min(by);
+    let x1 = ax.max(bx);
+    let y1 = ay.max(by);
+    if (x1 - x0).abs() < 1.0 || (y1 - y0).abs() < 1.0 {
+        return None;
+    }
+    Some((x0, y0, x1, y1))
+}
+
+fn get_inherited_box(doc: &Document, page_id: ObjectId, key: &[u8]) -> Option<(f64, f64, f64, f64)> {
+    let mut curr = Some(page_id);
+    let mut guard = 0;
+    while let Some(id) = curr {
+        guard += 1;
+        if guard > 32 {
+            break;
+        }
+        let dict = doc.get_dictionary(id).ok()?;
+        if let Ok(obj) = dict.get(key) {
+            let resolved = match obj {
+                Object::Reference(r) => doc.get_object(*r).ok(),
+                other => Some(other),
+            };
+            if let Some(val) = resolved.and_then(parse_rect) {
+                return Some(val);
             }
         }
-        if let Ok(r) = dict.get(b"Rotate").and_then(|o| o.as_i64()) {
-            rot = r;
-        }
+        curr = dict.get(b"Parent").ok().and_then(|o| o.as_reference().ok());
     }
-    (w, h, rot)
+    None
+}
+
+fn get_inherited_rotate(doc: &Document, page_id: ObjectId) -> i64 {
+    let mut curr = Some(page_id);
+    let mut guard = 0;
+    while let Some(id) = curr {
+        guard += 1;
+        if guard > 32 {
+            break;
+        }
+        let Ok(dict) = doc.get_dictionary(id) else {
+            break;
+        };
+        if let Ok(r) = dict.get(b"Rotate").and_then(|o| o.as_i64()) {
+            return ((r % 360) + 360) % 360;
+        }
+        curr = dict.get(b"Parent").ok().and_then(|o| o.as_reference().ok());
+    }
+    0
+}
+
+fn get_page_media_and_crop(
+    doc: &Document,
+    page_id: ObjectId,
+) -> ((f64, f64, f64, f64), (f64, f64, f64, f64), i64) {
+    let media = get_inherited_box(doc, page_id, b"MediaBox").unwrap_or((0.0, 0.0, 612.0, 792.0));
+    let crop = match get_inherited_box(doc, page_id, b"CropBox") {
+        Some(c) => {
+            // Per PDF spec, effective CropBox is the intersection of CropBox and MediaBox
+            let x0 = c.0.max(media.0);
+            let y0 = c.1.max(media.1);
+            let x1 = c.2.min(media.2);
+            let y1 = c.3.min(media.3);
+            if x1 - x0 >= 1.0 && y1 - y0 >= 1.0 {
+                (x0, y0, x1, y1)
+            } else {
+                media
+            }
+        }
+        None => media,
+    };
+    let rot = get_inherited_rotate(doc, page_id);
+    (media, crop, rot)
+}
+
+fn get_page_dims(doc: &Document, page_id: ObjectId) -> (f64, f64, i64) {
+    let (_, crop, rot) = get_page_media_and_crop(doc, page_id);
+    ((crop.2 - crop.0).abs(), (crop.3 - crop.1).abs(), rot)
 }
 
 fn num_val(obj: &Object) -> f64 {
@@ -743,20 +811,147 @@ pub fn rotate_pages(pdf_path: &str, out_path: &str, pages: Vec<u32>, delta_degre
     Ok(())
 }
 
-pub fn crop_pages(pdf_path: &str, out_path: &str, top: f64, right: f64, bottom: f64, left: f64) -> Result<(), String> {
+fn apply_visual_trims_to_box(
+    media: (f64, f64, f64, f64),
+    base: (f64, f64, f64, f64),
+    rot_deg: i64,
+    v_top: f64,
+    v_right: f64,
+    v_bottom: f64,
+    v_left: f64,
+) -> (f64, f64, f64, f64) {
+    let rot = ((rot_deg % 360) + 360) % 360;
+    let (dx0, dy0, dx1, dy1) = match rot {
+        90 => (v_top, v_left, v_bottom, v_right),
+        180 => (v_right, v_top, v_left, v_bottom),
+        270 => (v_bottom, v_right, v_top, v_left),
+        _ => (v_left, v_bottom, v_right, v_top),
+    };
+    let bw = (base.2 - base.0).max(18.0);
+    let bh = (base.3 - base.1).max(18.0);
+    let mut x0 = (base.0 + dx0.max(0.0)).max(media.0).min(base.2 - 18.0);
+    let mut y0 = (base.1 + dy0.max(0.0)).max(media.1).min(base.3 - 18.0);
+    let mut x1 = (base.2 - dx1.max(0.0)).min(media.2).max(x0 + 18.0_f64.min(bw));
+    let mut y1 = (base.3 - dy1.max(0.0)).min(media.3).max(y0 + 18.0_f64.min(bh));
+    if x1 <= x0 + 1.0 {
+        x0 = base.0;
+        x1 = base.2;
+    }
+    if y1 <= y0 + 1.0 {
+        y0 = base.1;
+        y1 = base.3;
+    }
+    (x0, y0, x1, y1)
+}
+
+fn crop_box_obj(b: (f64, f64, f64, f64)) -> Object {
+    Object::Array(vec![
+        Object::Real(b.0 as f32),
+        Object::Real(b.1 as f32),
+        Object::Real(b.2 as f32),
+        Object::Real(b.3 as f32),
+    ])
+}
+
+pub fn crop_pages(
+    pdf_path: &str,
+    out_path: &str,
+    top: f64,
+    right: f64,
+    bottom: f64,
+    left: f64,
+    pages: Option<Vec<u32>>,
+) -> Result<(), String> {
     let mut doc = Document::load(pdf_path).map_err(|e| format!("Failed to load PDF: {e}"))?;
-    let page_ids: Vec<ObjectId> = doc.get_pages().values().copied().collect();
-    for pid in page_ids {
-        let (w, h, _) = get_page_dims(&doc, pid);
-        let x0 = left.max(0.0).min(w * 0.45);
-        let y0 = bottom.max(0.0).min(h * 0.45);
-        let x1 = (w - right.max(0.0)).max(x0 + 36.0);
-        let y1 = (h - top.max(0.0)).max(y0 + 36.0);
+    let all_pages = doc.get_pages();
+    for (pnum, pid) in all_pages {
+        if let Some(ref target) = pages {
+            if !target.contains(&pnum) {
+                continue;
+            }
+        }
+        let (media, current, rot) = get_page_media_and_crop(&doc, pid);
+        let next = apply_visual_trims_to_box(media, current, rot, top, right, bottom, left);
         if let Ok(dict) = doc.get_dictionary_mut(pid) {
-            dict.set("CropBox", vec![x0.into(), y0.into(), x1.into(), y1.into()]);
+            dict.set("CropBox", crop_box_obj(next));
         }
     }
     doc.save(out_path).map_err(|e| format!("Failed to save cropped PDF: {e}"))?;
+    Ok(())
+}
+
+pub fn crop_pages_norm(
+    pdf_path: &str,
+    out_path: &str,
+    nx: f64,
+    ny: f64,
+    nw: f64,
+    nh: f64,
+    view_rot_delta: i64,
+    pages: Option<Vec<u32>>,
+) -> Result<(), String> {
+    let mut doc = Document::load(pdf_path).map_err(|e| format!("Failed to load PDF: {e}"))?;
+    let x = nx.clamp(0.0, 0.95);
+    let y = ny.clamp(0.0, 0.95);
+    let w = nw.clamp(0.05, 1.0 - x);
+    let h = nh.clamp(0.05, 1.0 - y);
+    let frac_left = x;
+    let frac_top = y;
+    let frac_right = (1.0 - (x + w)).max(0.0);
+    let frac_bottom = (1.0 - (y + h)).max(0.0);
+
+    let all_pages = doc.get_pages();
+    for (pnum, pid) in all_pages {
+        if let Some(ref target) = pages {
+            if !target.contains(&pnum) {
+                continue;
+            }
+        }
+        let (media, current, pdf_rot) = get_page_media_and_crop(&doc, pid);
+        let eff_rot = ((pdf_rot + view_rot_delta) % 360 + 360) % 360;
+        let cw = (current.2 - current.0).abs();
+        let ch = (current.3 - current.1).abs();
+        let (disp_w, disp_h) = if eff_rot == 90 || eff_rot == 270 {
+            (ch, cw)
+        } else {
+            (cw, ch)
+        };
+        let next = apply_visual_trims_to_box(
+            media,
+            current,
+            eff_rot,
+            frac_top * disp_h,
+            frac_right * disp_w,
+            frac_bottom * disp_h,
+            frac_left * disp_w,
+        );
+        if let Ok(dict) = doc.get_dictionary_mut(pid) {
+            dict.set("CropBox", crop_box_obj(next));
+        }
+    }
+    doc.save(out_path).map_err(|e| format!("Failed to save cropped PDF: {e}"))?;
+    Ok(())
+}
+
+pub fn reset_crop(pdf_path: &str, out_path: &str, pages: Option<Vec<u32>>) -> Result<(), String> {
+    let mut doc = Document::load(pdf_path).map_err(|e| format!("Failed to load PDF: {e}"))?;
+    let all_pages = doc.get_pages();
+    for (pnum, pid) in all_pages {
+        if let Some(ref target) = pages {
+            if !target.contains(&pnum) {
+                continue;
+            }
+        }
+        let media = get_inherited_box(&doc, pid, b"MediaBox");
+        if let Ok(dict) = doc.get_dictionary_mut(pid) {
+            if let Some(mb) = media {
+                dict.set("CropBox", crop_box_obj(mb));
+            } else {
+                dict.remove(b"CropBox");
+            }
+        }
+    }
+    doc.save(out_path).map_err(|e| format!("Failed to reset crop: {e}"))?;
     Ok(())
 }
 

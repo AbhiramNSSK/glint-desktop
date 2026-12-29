@@ -11,14 +11,25 @@ import type {
 } from '../types';
 import { MessageSquare, Trash2, Volume2, Link as LinkIcon, Ruler } from 'lucide-react';
 
+export interface CropRectNorm {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+type CropHandle = 'move' | 'new' | 'n' | 's' | 'e' | 'w' | 'nw' | 'ne' | 'sw' | 'se';
+
 interface PdfCanvasProps {
   pdf: PDFDocumentProxy;
   docPath: string;
   page: number;
   zoom: number;
+  previewScale?: number;
   rotationDelta: number;
   filterMode: ScanFilterMode;
   activeTool: ViewerTool;
+  panActive?: boolean;
   annotations: AnnotationItem[];
   onAddAnnotation: (ann: AnnotationItem) => void;
   onDeleteAnnotation: (id: string) => void;
@@ -31,7 +42,20 @@ interface PdfCanvasProps {
   measureUnit: 'pt' | 'mm' | 'cm' | 'in';
   overlayGeoFeatures?: { kind: string; label: string; coords: [number, number][] }[];
   showLayerGrid?: boolean;
+  cropRect?: CropRectNorm | null;
+  onCropRectChange?: (rect: CropRectNorm | null) => void;
+  onPageDims?: (dims: { widthPt: number; heightPt: number; cssWidth: number; cssHeight: number }) => void;
   onJumpPage?: (p: number) => void;
+}
+
+const DEFAULT_CROP: CropRectNorm = { x: 0.06, y: 0.06, w: 0.88, h: 0.88 };
+
+function clampRect(r: CropRectNorm): CropRectNorm {
+  const w = Math.max(0.06, Math.min(1, r.w));
+  const h = Math.max(0.06, Math.min(1, r.h));
+  const x = Math.max(0, Math.min(1 - w, r.x));
+  const y = Math.max(0, Math.min(1 - h, r.y));
+  return { x, y, w, h };
 }
 
 export const PdfCanvas: React.FC<PdfCanvasProps> = ({
@@ -39,9 +63,11 @@ export const PdfCanvas: React.FC<PdfCanvasProps> = ({
   docPath,
   page,
   zoom,
+  previewScale = 1,
   rotationDelta,
   filterMode,
   activeTool,
+  panActive = false,
   annotations,
   onAddAnnotation,
   onDeleteAnnotation,
@@ -54,6 +80,9 @@ export const PdfCanvas: React.FC<PdfCanvasProps> = ({
   measureUnit,
   overlayGeoFeatures,
   showLayerGrid,
+  cropRect,
+  onCropRectChange,
+  onPageDims,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayRef = useRef<HTMLDivElement | null>(null);
@@ -63,32 +92,133 @@ export const PdfCanvas: React.FC<PdfCanvasProps> = ({
   const [inkPoints, setInkPoints] = useState<{ x: number; y: number }[]>([]);
   const [activeNote, setActiveNote] = useState<string | null>(null);
 
+  // Interactive crop drag state
+  const cropDragRef = useRef<{
+    handle: CropHandle;
+    startPt: { x: number; y: number };
+    startRect: CropRectNorm;
+  } | null>(null);
+  const [cropDragging, setCropDragging] = useState(false);
+
   useEffect(() => {
     let cancelled = false;
     (async () => {
       if (!canvasRef.current) return;
-      const res = await renderPageToCanvas(pdf, page, canvasRef.current, zoom, rotationDelta);
-      if (!cancelled) setDims(res);
+      try {
+        const res = await renderPageToCanvas(pdf, page, canvasRef.current, zoom, rotationDelta);
+        if (!cancelled && !res.cancelled) {
+          setDims({ width: res.width, height: res.height });
+          onPageDims?.({
+            widthPt: res.width / Math.max(zoom, 0.01),
+            heightPt: res.height / Math.max(zoom, 0.01),
+            cssWidth: res.width,
+            cssHeight: res.height,
+          });
+        }
+      } catch (err: any) {
+        if (err?.name !== 'RenderingCancelledException') {
+          console.error('PDF render error:', err);
+        }
+      }
     })();
     return () => {
       cancelled = true;
     };
   }, [pdf, page, zoom, rotationDelta]);
 
+  // Global pointer tracking while dragging crop handles so dragging outside the page never gets stuck
+  useEffect(() => {
+    if (!cropDragging) return;
+    const onMove = (e: PointerEvent) => {
+      const drag = cropDragRef.current;
+      const el = overlayRef.current;
+      if (!drag || !el || !onCropRectChange) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const px = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const py = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+      const dx = px - drag.startPt.x;
+      const dy = py - drag.startPt.y;
+      const sr = drag.startRect;
+
+      if (drag.handle === 'new') {
+        const nx = Math.min(drag.startPt.x, px);
+        const ny = Math.min(drag.startPt.y, py);
+        const nw = Math.max(0.02, Math.abs(px - drag.startPt.x));
+        const nh = Math.max(0.02, Math.abs(py - drag.startPt.y));
+        onCropRectChange({ x: nx, y: ny, w: nw, h: nh });
+        return;
+      }
+
+      if (drag.handle === 'move') {
+        onCropRectChange(clampRect({ x: sr.x + dx, y: sr.y + dy, w: sr.w, h: sr.h }));
+        return;
+      }
+
+      let x0 = sr.x;
+      let y0 = sr.y;
+      let x1 = sr.x + sr.w;
+      let y1 = sr.y + sr.h;
+      const minSize = 0.06;
+
+      if (drag.handle.includes('w')) x0 = Math.max(0, Math.min(x1 - minSize, sr.x + dx));
+      if (drag.handle.includes('e')) x1 = Math.min(1, Math.max(x0 + minSize, sr.x + sr.w + dx));
+      if (drag.handle.includes('n')) y0 = Math.max(0, Math.min(y1 - minSize, sr.y + dy));
+      if (drag.handle.includes('s')) y1 = Math.min(1, Math.max(y0 + minSize, sr.y + sr.h + dy));
+
+      onCropRectChange({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+    };
+
+    const onUp = () => {
+      const drag = cropDragRef.current;
+      if (drag && drag.handle === 'new' && cropRect && onCropRectChange) {
+        onCropRectChange(clampRect(cropRect));
+      }
+      cropDragRef.current = null;
+      setCropDragging(false);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [cropDragging, cropRect, onCropRectChange]);
+
   const pageAnns = annotations.filter((a) => a.docPath === docPath && a.page === page);
   const pageFields = formFields.filter((f) => f.page === page);
 
-  const getNorm = (e: React.MouseEvent) => {
+  const getNorm = (e: React.MouseEvent | React.PointerEvent) => {
     const rect = overlayRef.current?.getBoundingClientRect();
-    if (!rect) return { x: 0, y: 0 };
+    if (!rect || rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
     return {
       x: Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)),
       y: Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)),
     };
   };
 
+  const startCropDrag = (e: React.PointerEvent, handle: CropHandle) => {
+    if (e.button !== 0 || panActive) return;
+    e.stopPropagation();
+    const p = getNorm(e);
+    const base = cropRect || DEFAULT_CROP;
+    cropDragRef.current = {
+      handle,
+      startPt: p,
+      startRect: base,
+    };
+    if (handle === 'new') {
+      onCropRectChange?.({ x: p.x, y: p.y, w: 0.02, h: 0.02 });
+    }
+    setCropDragging(true);
+  };
+
   const handleMouseDown = (e: React.MouseEvent) => {
-    if (activeTool === 'select' || activeTool === 'hand') return;
+    if (e.button !== 0 || panActive) return;
+    if (activeTool === 'select' || activeTool === 'hand' || activeTool === 'crop') return;
     const p = getNorm(e);
 
     if (activeTool === 'note' || activeTool === 'callout') {
@@ -338,17 +468,43 @@ export const PdfCanvas: React.FC<PdfCanvasProps> = ({
       ? 'pdf-filter-sharp'
       : '';
 
-  const cursorStyle =
-    activeTool === 'hand' ? 'grab' : activeTool === 'select' ? 'default' : 'crosshair';
+  const cursorStyle = panActive
+    ? 'grabbing'
+    : activeTool === 'hand'
+    ? 'grab'
+    : activeTool === 'select'
+    ? 'default'
+    : 'crosshair';
+
+  const unitFactor = measureUnit === 'mm' ? 0.3528 : measureUnit === 'cm' ? 0.03528 : measureUnit === 'in' ? 1 / 72 : 1;
+  const pageWidthPt = dims.width / Math.max(zoom, 0.01);
+  const pageHeightPt = dims.height / Math.max(zoom, 0.01);
+  const activeCrop = cropRect || DEFAULT_CROP;
+
+  const cropHandles: { id: CropHandle; style: React.CSSProperties; cursor: string }[] = [
+    { id: 'nw', style: { left: -6, top: -6, width: 12, height: 12 }, cursor: 'nwse-resize' },
+    { id: 'ne', style: { right: -6, top: -6, width: 12, height: 12 }, cursor: 'nesw-resize' },
+    { id: 'sw', style: { left: -6, bottom: -6, width: 12, height: 12 }, cursor: 'nesw-resize' },
+    { id: 'se', style: { right: -6, bottom: -6, width: 12, height: 12 }, cursor: 'nwse-resize' },
+    { id: 'n', style: { left: '50%', top: -5, width: 28, height: 8, transform: 'translateX(-50%)' }, cursor: 'ns-resize' },
+    { id: 's', style: { left: '50%', bottom: -5, width: 28, height: 8, transform: 'translateX(-50%)' }, cursor: 'ns-resize' },
+    { id: 'w', style: { left: -5, top: '50%', width: 8, height: 28, transform: 'translateY(-50%)' }, cursor: 'ew-resize' },
+    { id: 'e', style: { right: -5, top: '50%', width: 8, height: 28, transform: 'translateY(-50%)' }, cursor: 'ew-resize' },
+  ];
+
+  const displayScale = previewScale !== 1 ? previewScale : undefined;
 
   return (
     <div
-      className="relative mx-auto my-6 rounded-md overflow-hidden shadow-2xl border select-none"
+      className="relative rounded-md overflow-hidden shadow-2xl border select-none shrink-0"
       style={{
         width: dims.width,
         height: dims.height,
         borderColor: 'var(--border-strong)',
         background: '#fff',
+        transform: displayScale ? `scale(${displayScale})` : undefined,
+        transformOrigin: 'top left',
+        willChange: displayScale ? 'transform' : undefined,
       }}
     >
       <canvas ref={canvasRef} className={`block ${filterClass}`} />
@@ -400,6 +556,9 @@ export const PdfCanvas: React.FC<PdfCanvasProps> = ({
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
+        onPointerDown={(e) => {
+          if (activeTool === 'crop' && !panActive) startCropDrag(e, 'new');
+        }}
       >
         {/* Render existing annotations */}
         {pageAnns.map((ann) => {
@@ -621,6 +780,74 @@ export const PdfCanvas: React.FC<PdfCanvasProps> = ({
             </div>
           );
         })}
+
+        {/* Active interactive Crop overlay */}
+        {activeTool === 'crop' && (
+          <div className="absolute inset-0 pointer-events-none z-20">
+            {/* Darkened scrim outside crop rectangle (4 strips) */}
+            <div className="absolute left-0 right-0 top-0" style={{ height: `${activeCrop.y * 100}%`, background: 'rgba(15, 23, 42, 0.48)' }} />
+            <div className="absolute left-0 right-0 bottom-0" style={{ height: `${Math.max(0, 1 - activeCrop.y - activeCrop.h) * 100}%`, background: 'rgba(15, 23, 42, 0.48)' }} />
+            <div
+              className="absolute left-0"
+              style={{
+                top: `${activeCrop.y * 100}%`,
+                height: `${activeCrop.h * 100}%`,
+                width: `${activeCrop.x * 100}%`,
+                background: 'rgba(15, 23, 42, 0.48)',
+              }}
+            />
+            <div
+              className="absolute right-0"
+              style={{
+                top: `${activeCrop.y * 100}%`,
+                height: `${activeCrop.h * 100}%`,
+                width: `${Math.max(0, 1 - activeCrop.x - activeCrop.w) * 100}%`,
+                background: 'rgba(15, 23, 42, 0.48)',
+              }}
+            />
+
+            {/* Draggable crop rectangle */}
+            <div
+              className="absolute pointer-events-auto"
+              style={{
+                left: `${activeCrop.x * 100}%`,
+                top: `${activeCrop.y * 100}%`,
+                width: `${activeCrop.w * 100}%`,
+                height: `${activeCrop.h * 100}%`,
+                border: '2px solid #2563eb',
+                boxShadow: '0 0 0 1px rgba(255,255,255,0.85) inset',
+                cursor: 'move',
+              }}
+              onPointerDown={(e) => startCropDrag(e, 'move')}
+            >
+              {/* Subtle rule-of-thirds guides */}
+              <div className="absolute inset-0 pointer-events-none opacity-45">
+                <div className="absolute top-1/3 left-0 right-0 border-t border-dashed border-white" />
+                <div className="absolute top-2/3 left-0 right-0 border-t border-dashed border-white" />
+                <div className="absolute left-1/3 top-0 bottom-0 border-l border-dashed border-white" />
+                <div className="absolute left-2/3 top-0 bottom-0 border-l border-dashed border-white" />
+              </div>
+
+              {/* Dimensions pill */}
+              <div
+                className="absolute left-2 top-2 px-2 py-0.5 rounded-full text-[10px] font-bold text-white pointer-events-none shadow"
+                style={{ background: 'rgba(37, 99, 235, 0.92)' }}
+              >
+                {(activeCrop.w * pageWidthPt * unitFactor).toFixed(1)} × {(activeCrop.h * pageHeightPt * unitFactor).toFixed(1)} {measureUnit}
+              </div>
+
+              {/* 8 Resize handles */}
+              {cropHandles.map((h) => (
+                <div
+                  key={h.id}
+                  onPointerDown={(e) => startCropDrag(e, h.id)}
+                  className="absolute rounded-sm bg-white border-2 border-blue-600 shadow pointer-events-auto"
+                  style={{ ...h.style, cursor: h.cursor }}
+                />
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Active drag preview */}
         {dragStart && dragCurr && (

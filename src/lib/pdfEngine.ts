@@ -11,8 +11,14 @@ export interface LoadedPdfHandle {
 }
 
 const cache = new Map<string, pdfjsLib.PDFDocumentProxy>();
+const activeRenders = new WeakMap<HTMLCanvasElement, pdfjsLib.RenderTask>();
 
 export async function loadPdfFromBase64(docId: string, base64: string): Promise<pdfjsLib.PDFDocumentProxy> {
+  const prev = cache.get(docId);
+  if (prev) {
+    prev.destroy().catch(() => {});
+    cache.delete(docId);
+  }
   const data = base64ToUint8Array(base64);
   const loadingTask = pdfjsLib.getDocument({ data, useSystemFonts: true });
   const pdf = await loadingTask.promise;
@@ -28,31 +34,67 @@ export function evictPdfCache(docId: string) {
   }
 }
 
+export async function getPageBaseSize(
+  pdf: pdfjsLib.PDFDocumentProxy,
+  pageNumber: number,
+  rotationDelta = 0,
+): Promise<{ width: number; height: number }> {
+  const safePage = Math.max(1, Math.min(pdf.numPages, pageNumber));
+  const page = await pdf.getPage(safePage);
+  const vp = page.getViewport({
+    scale: 1,
+    rotation: (((page.rotate || 0) + rotationDelta) % 360 + 360) % 360,
+  });
+  return { width: vp.width, height: vp.height };
+}
+
 export async function renderPageToCanvas(
   pdf: pdfjsLib.PDFDocumentProxy,
   pageNumber: number,
   canvas: HTMLCanvasElement,
   scale = 1.4,
   rotationDelta = 0,
-): Promise<{ width: number; height: number }> {
-  const page = await pdf.getPage(pageNumber);
+): Promise<{ width: number; height: number; cancelled?: boolean }> {
+  const prior = activeRenders.get(canvas);
+  if (prior) {
+    try {
+      prior.cancel();
+    } catch {}
+    activeRenders.delete(canvas);
+  }
+
+  const safePage = Math.max(1, Math.min(pdf.numPages, pageNumber));
+  const page = await pdf.getPage(safePage);
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const viewport = page.getViewport({
     scale: scale * dpr,
-    rotation: ((page.rotate || 0) + rotationDelta) % 360,
+    rotation: (((page.rotate || 0) + rotationDelta) % 360 + 360) % 360,
   });
-  canvas.width = Math.floor(viewport.width);
-  canvas.height = Math.floor(viewport.height);
-  canvas.style.width = `${Math.floor(viewport.width / dpr)}px`;
-  canvas.style.height = `${Math.floor(viewport.height / dpr)}px`;
+  const cssW = Math.max(1, Math.floor(viewport.width / dpr));
+  const cssH = Math.max(1, Math.floor(viewport.height / dpr));
+  canvas.width = Math.max(1, Math.floor(viewport.width));
+  canvas.height = Math.max(1, Math.floor(viewport.height));
+  canvas.style.width = `${cssW}px`;
+  canvas.style.height = `${cssH}px`;
 
   const ctx = canvas.getContext('2d');
-  if (!ctx) return { width: viewport.width / dpr, height: viewport.height / dpr };
+  if (!ctx) return { width: cssW, height: cssH };
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  await page.render({ canvasContext: ctx, viewport }).promise;
-  return { width: viewport.width / dpr, height: viewport.height / dpr };
+  const renderTask = page.render({ canvasContext: ctx, viewport });
+  activeRenders.set(canvas, renderTask);
+  try {
+    await renderTask.promise;
+    if (activeRenders.get(canvas) === renderTask) activeRenders.delete(canvas);
+    return { width: cssW, height: cssH };
+  } catch (err: any) {
+    if (activeRenders.get(canvas) === renderTask) activeRenders.delete(canvas);
+    if (err?.name === 'RenderingCancelledException') {
+      return { width: cssW, height: cssH, cancelled: true };
+    }
+    throw err;
+  }
 }
 
 export async function renderThumbnailDataUrl(

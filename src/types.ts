@@ -26,6 +26,7 @@ export type ViewerTool =
   | 'stamp'
   | 'link'
   | 'measure'
+  | 'crop'
   | 'form_text'
   | 'form_check'
   | 'form_radio'
